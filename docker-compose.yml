@@ -1,0 +1,65 @@
+
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: project-control-redis
+    ports:
+      - "6379:6379"
+
+  db:
+    image: postgres:16-alpine
+    container_name: project-control-db
+    environment:
+      POSTGRES_DB: project_control
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: ./apps/api
+    container_name: project-control-api
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/project_control
+      REDIS_URL: redis://redis:6379
+      CLIENT_APP_URL: http://localhost:5173
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "4000:4000"
+
+  worker:
+    build:
+      context: ./apps/api
+    container_name: project-control-worker
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/project_control
+      REDIS_URL: redis://redis:6379
+      CLIENT_APP_URL: http://localhost:5173
+    depends_on:
+      - db
+      - redis
+    command: ["npm", "run", "worker:image"]
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        VITE_API_URL: http://localhost:4000/api
+    container_name: project-control-web
+    depends_on:
+      - api
+    ports:
+      - "5173:5173"
+
+volumes:
+  pgdata:

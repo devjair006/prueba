@@ -1,0 +1,10 @@
+node_modules
+.env
+.env.*
+!.env.example
+.DS_Store
+dist
+coverage
+apps/api/uploads
+apps/api/prisma/dev.db
+apps/web/dist

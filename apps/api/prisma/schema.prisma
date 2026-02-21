@@ -1,0 +1,405 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  PROJECT_MANAGER
+  DEVELOPER
+  CLIENT
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  READY_FOR_CLIENT
+  DONE
+  BLOCKED
+  SCOPE_PENDING_APPROVAL
+}
+
+enum TaskType {
+  NORMAL
+  ADDITIONAL
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_COMPLETED
+  CLIENT_APPROVAL
+  NEW_COMMENT
+  SCOPE_CHANGE
+}
+
+enum ShareTargetType {
+  PROJECT
+  TASK
+}
+
+enum ActivityType {
+  CREATED
+  UPDATED
+  STATUS_CHANGED
+  COMMENTED
+  EVIDENCE_UPLOADED
+  APPROVAL_SENT
+  APPROVAL_DECISION
+  TIMER_STARTED
+  TIMER_PAUSED
+  TIMER_STOPPED
+}
+
+model Client {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  projects    Project[]
+  users       User[]
+  labels      Label[]
+
+  @@map("clients")
+}
+
+model User {
+  id                 String          @id @default(uuid()) @db.Uuid
+  clientId           String?         @db.Uuid
+  fullName           String
+  email              String          @unique
+  passwordHash       String
+  role               UserRole
+  isActive           Boolean         @default(true)
+  avatarUrl          String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  client             Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  projectMemberships ProjectMember[]
+  assignedTasks      Task[]          @relation("TaskAssignee")
+  createdTasks       Task[]          @relation("TaskCreator")
+  createdProjects    Project[]       @relation("ProjectCreator")
+  timeEntries        TimeEntry[]
+  evidences          Evidence[]
+  comments           Comment[]       @relation("CommentAuthor")
+  attachments        Attachment[]
+  notifications      Notification[]
+  activityLogs       ActivityLog[]   @relation("ActivityActor")
+  approvals          Approval[]      @relation("ApprovalDecider")
+  messageDrafts      MessageDraft[]  @relation("MessageGenerator")
+  publicLinks        PublicLink[]    @relation("PublicLinkCreator")
+  createdRules       AutomationRule[] @relation("RuleCreator")
+
+  @@index([clientId])
+  @@map("users")
+}
+
+model Project {
+  id           String          @id @default(uuid()) @db.Uuid
+  clientId     String          @db.Uuid
+  name         String
+  description  String?
+  status       ProjectStatus   @default(PLANNING)
+  startDate    DateTime?
+  endEstimated DateTime?
+  priority     Priority        @default(MEDIUM)
+  createdById  String?         @db.Uuid
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  client       Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy    User?           @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  members      ProjectMember[]
+  tasks        Task[]
+  publicLinks  PublicLink[]    @relation("ProjectPublicLinks")
+  activityLogs ActivityLog[]
+  ruleExecutions RuleExecution[]
+
+  @@index([clientId])
+  @@index([status])
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId String   @db.Uuid
+  userId    String   @db.Uuid
+  role      UserRole
+  joinedAt  DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@map("project_members")
+}
+
+model Task {
+  id                        String         @id @default(uuid()) @db.Uuid
+  projectId                 String         @db.Uuid
+  title                     String
+  description               String?
+  status                    TaskStatus     @default(TODO)
+  priority                  Priority       @default(MEDIUM)
+  estimatedHours            Decimal?       @db.Decimal(8, 2)
+  realTimeSeconds           Int            @default(0)
+  assigneeId                String?        @db.Uuid
+  startDate                 DateTime?
+  endDate                   DateTime?
+  dueDate                   DateTime?
+  type                      TaskType       @default(NORMAL)
+  requiresApproval          Boolean        @default(false)
+  approved                  Boolean        @default(false)
+  clientApprovalTimestamp   DateTime?
+  clientSignatureName       String?
+  linkPublicToken           String?        @unique
+  outOfScopeReason          String?
+  createdById               String?        @db.Uuid
+  createdAt                 DateTime       @default(now())
+  updatedAt                 DateTime       @updatedAt
+  project                   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee                  User?          @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy                 User?          @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  timeEntries               TimeEntry[]
+  evidences                 Evidence[]
+  approvals                 Approval[]
+  comments                  Comment[]
+  attachments               Attachment[]
+  taskLabels                TaskLabel[]
+  publicLinks               PublicLink[]   @relation("TaskPublicLinks")
+  activities                ActivityLog[]
+  messageDrafts             MessageDraft[]
+  ruleExecutions            RuleExecution[]
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([status])
+  @@map("tasks")
+}
+
+model TimeEntry {
+  id              String    @id @default(uuid()) @db.Uuid
+  taskId          String    @db.Uuid
+  userId          String    @db.Uuid
+  startedAt       DateTime
+  endedAt         DateTime?
+  durationSeconds Int       @default(0)
+  createdAt       DateTime  @default(now())
+  task            Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, userId])
+  @@index([endedAt])
+  @@map("time_entries")
+}
+
+model Evidence {
+  id          String   @id @default(uuid()) @db.Uuid
+  taskId      String   @db.Uuid
+  imageUrl    String
+  description String
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("evidences")
+}
+
+model Approval {
+  id           String         @id @default(uuid()) @db.Uuid
+  taskId       String         @db.Uuid
+  status       ApprovalStatus
+  comments     String?
+  signatureName String
+  ipAddress    String?
+  decidedById  String?        @db.Uuid
+  isPublicFlow Boolean        @default(false)
+  createdAt    DateTime       @default(now())
+  task         Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  decidedBy    User?          @relation("ApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("approvals")
+}
+
+model Comment {
+  id               String   @id @default(uuid()) @db.Uuid
+  taskId           String   @db.Uuid
+  authorId         String?  @db.Uuid
+  publicAuthorName String?
+  body             String
+  isInternal       Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  task             Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author           User?    @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("comments")
+}
+
+model Attachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  taskId       String   @db.Uuid
+  fileName     String
+  fileUrl      String
+  sizeBytes    Int?
+  uploadedById String?  @db.Uuid
+  createdAt    DateTime @default(now())
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("attachments")
+}
+
+model Label {
+  id        String      @id @default(uuid()) @db.Uuid
+  clientId  String?     @db.Uuid
+  name      String
+  color     String      @default("#5B8DEF")
+  createdAt DateTime    @default(now())
+  client    Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  tasks     TaskLabel[]
+
+  @@unique([clientId, name])
+  @@map("labels")
+}
+
+model TaskLabel {
+  taskId  String @db.Uuid
+  labelId String @db.Uuid
+  task    Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label   Label  @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@map("task_labels")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String
+  body      String
+  metadata  Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  readAt    DateTime?
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model PublicLink {
+  id          String          @id @default(uuid()) @db.Uuid
+  token       String          @unique
+  targetType  ShareTargetType
+  projectId   String?         @db.Uuid
+  taskId      String?         @db.Uuid
+  createdById String?         @db.Uuid
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime        @default(now())
+  project     Project?        @relation("ProjectPublicLinks", fields: [projectId], references: [id], onDelete: Cascade)
+  task        Task?           @relation("TaskPublicLinks", fields: [taskId], references: [id], onDelete: Cascade)
+  createdBy   User?           @relation("PublicLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([token])
+  @@map("public_links")
+}
+
+model ActivityLog {
+  id          String       @id @default(uuid()) @db.Uuid
+  projectId   String?      @db.Uuid
+  taskId      String?      @db.Uuid
+  actorId     String?      @db.Uuid
+  type        ActivityType
+  description String
+  metadata    Json?
+  createdAt   DateTime     @default(now())
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task        Task?        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor       User?        @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([taskId, createdAt])
+  @@map("activity_logs")
+}
+
+model MessageDraft {
+  id            String   @id @default(uuid()) @db.Uuid
+  taskId        String   @db.Uuid
+  content       String
+  generatedById String?  @db.Uuid
+  createdAt     DateTime @default(now())
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  generatedBy   User?    @relation("MessageGenerator", fields: [generatedById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("message_drafts")
+}
+
+model AutomationRule {
+  id            String          @id @default(uuid()) @db.Uuid
+  name          String
+  description   String?
+  isActive      Boolean         @default(true)
+  triggerEntity String
+  triggerEvent  String
+  conditions    Json?
+  actions       Json
+  createdById   String?         @db.Uuid
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  createdBy     User?           @relation("RuleCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  executions    RuleExecution[]
+
+  @@index([isActive, triggerEntity, triggerEvent])
+  @@map("automation_rules")
+}
+
+model RuleExecution {
+  id         String         @id @default(uuid()) @db.Uuid
+  ruleId     String         @db.Uuid
+  taskId     String?        @db.Uuid
+  projectId  String?        @db.Uuid
+  result     String
+  details    Json?
+  executedAt DateTime       @default(now())
+  rule       AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  task       Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  project    Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([ruleId, executedAt])
+  @@index([taskId, executedAt])
+  @@index([projectId, executedAt])
+  @@map("rule_executions")
+}
